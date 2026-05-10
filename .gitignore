@@ -1,0 +1,34 @@
+.DS_Store
+Thumbs.db
+
+# Editor
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs and temporary output
+*.log
+tmp/
+temp/
+.tmp/
+
+# TLA+ Toolbox / TLC local output
+.tools/
+states/
+*.out
+*.trace
+*.tla~*
+*.cfg~
+TLC.tla
+
+# Build / coverage output
+dist/
+build/
+coverage/
+.coverage
+
+# OS/package caches
+node_modules/
+.pytest_cache/
+__pycache__/

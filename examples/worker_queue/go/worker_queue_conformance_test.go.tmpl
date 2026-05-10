@@ -1,0 +1,117 @@
+// Copy this template into the implementation package that owns the worker
+// queue. Fill QueueHarness with the concrete service, repository, or runtime
+// adapter under test.
+package workerqueue_test
+
+import (
+    "context"
+    "testing"
+)
+
+type QueueHarness interface {
+    Enqueue(ctx context.Context, jobID string) error
+    Dequeue(ctx context.Context, workerID string) (jobID string, ok bool, err error)
+    Complete(ctx context.Context, jobID string) error
+    Retry(ctx context.Context, jobID string) error
+    Cancel(ctx context.Context, jobID string) error
+    Depth(ctx context.Context) (int, error)
+    State(ctx context.Context, jobID string) (JobState, error)
+    RetryCount(ctx context.Context, jobID string) (int, error)
+    Owner(ctx context.Context, jobID string) (string, error)
+}
+
+type JobState string
+
+const (
+    JobStateQueued    JobState = "queued"
+    JobStateRunning   JobState = "running"
+    JobStateSucceeded JobState = "succeeded"
+    JobStateFailed    JobState = "failed"
+    JobStateCancelled JobState = "cancelled"
+)
+
+func newQueueHarness(t *testing.T, capacity int, maxRetries int) QueueHarness {
+    t.Helper()
+    t.Fatal("wire implementation-specific QueueHarness here")
+    return nil
+}
+
+func TestWorkerQueueConformance_EnqueueAndQueueBounded(t *testing.T) {
+    ctx := context.Background()
+    q := newQueueHarness(t, 2, 2)
+
+    if err := q.Enqueue(ctx, "j1"); err != nil {
+        t.Fatalf("enqueue j1: %v", err)
+    }
+    if err := q.Enqueue(ctx, "j2"); err != nil {
+        t.Fatalf("enqueue j2: %v", err)
+    }
+    if err := q.Enqueue(ctx, "j3"); err == nil {
+        t.Fatal("enqueue past capacity succeeded")
+    }
+    depth, err := q.Depth(ctx)
+    if err != nil {
+        t.Fatalf("depth: %v", err)
+    }
+    if depth > 2 {
+        t.Fatalf("QueueBounded violated: depth=%d capacity=2", depth)
+    }
+}
+
+func TestWorkerQueueConformance_DequeueCompleteTerminalStable(t *testing.T) {
+    ctx := context.Background()
+    q := newQueueHarness(t, 2, 2)
+
+    if err := q.Enqueue(ctx, "j1"); err != nil {
+        t.Fatalf("enqueue: %v", err)
+    }
+    jobID, ok, err := q.Dequeue(ctx, "w1")
+    if err != nil {
+        t.Fatalf("dequeue: %v", err)
+    }
+    if !ok || jobID != "j1" {
+        t.Fatalf("dequeue returned jobID=%q ok=%v, want j1 true", jobID, ok)
+    }
+    state, err := q.State(ctx, "j1")
+    if err != nil {
+        t.Fatalf("state running: %v", err)
+    }
+    if state != JobStateRunning {
+        t.Fatalf("state=%q, want %q", state, JobStateRunning)
+    }
+    if err := q.Complete(ctx, "j1"); err != nil {
+        t.Fatalf("complete: %v", err)
+    }
+    if err := q.Retry(ctx, "j1"); err == nil {
+        t.Fatal("terminal succeeded job retried")
+    }
+    state, err = q.State(ctx, "j1")
+    if err != nil {
+        t.Fatalf("state terminal: %v", err)
+    }
+    if state != JobStateSucceeded {
+        t.Fatalf("TerminalStable violated: state=%q", state)
+    }
+}
+
+func TestWorkerQueueConformance_RetryBudgetBounded(t *testing.T) {
+    ctx := context.Background()
+    q := newQueueHarness(t, 2, 2)
+
+    if err := q.Enqueue(ctx, "j1"); err != nil {
+        t.Fatalf("enqueue: %v", err)
+    }
+    if _, ok, err := q.Dequeue(ctx, "w1"); err != nil || !ok {
+        t.Fatalf("dequeue first attempt: ok=%v err=%v", ok, err)
+    }
+    if err := q.Retry(ctx, "j1"); err != nil {
+        t.Fatalf("retry first attempt: %v", err)
+    }
+    retries, err := q.RetryCount(ctx, "j1")
+    if err != nil {
+        t.Fatalf("retry count: %v", err)
+    }
+    if retries > 2 {
+        t.Fatalf("RetryBudgetBounded violated: retries=%d max=2", retries)
+    }
+}

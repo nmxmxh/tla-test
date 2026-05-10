@@ -1,0 +1,42 @@
+model: WorkerQueue
+model_check:
+  spec: MCWorkerQueue.tla
+  config: MCWorkerQueue.cfg
+actions:
+  Enqueue:
+    implementation_tests:
+      - accepts when queue capacity is available
+      - rejects or sheds when capacity is exhausted
+      - moves accepted job to queued
+  Dequeue:
+    implementation_tests:
+      - assigns oldest queued job to worker
+      - moves job to running
+      - records worker ownership
+  Complete:
+    implementation_tests:
+      - moves running job to succeeded
+      - clears owner
+  Retry:
+    implementation_tests:
+      - increments retry count while budget remains
+      - moves job back to queued
+      - clears owner
+  FailExhausted:
+    implementation_tests:
+      - moves max-retry job to failed
+      - does not requeue exhausted job
+  Cancel:
+    implementation_tests:
+      - moves active job to cancelled
+      - removes cancelled job from queue
+invariants:
+  QueueBounded:
+    implementation_checks:
+      - queue depth never exceeds configured capacity
+  RetryBudgetBounded:
+    implementation_checks:
+      - retry count never exceeds max attempts
+  TerminalStable:
+    implementation_checks:
+      - terminal jobs do not return to active states

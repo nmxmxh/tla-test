@@ -1,0 +1,13 @@
+version: 0.1
+project: tla-test
+models:
+  - id: worker_queue
+    path: examples/worker_queue/WorkerQueue.tla
+    model: examples/worker_queue/MCWorkerQueue.tla
+    config: examples/worker_queue/MCWorkerQueue.cfg
+    invariants:
+      - TypeOK
+      - QueueBounded
+      - RetryBudgetBounded
+      - KnownJobStates
+      - TerminalStable
