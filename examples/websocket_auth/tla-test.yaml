@@ -1,0 +1,74 @@
+model: WebSocketAuth
+model_check:
+  spec: MCWebSocketAuth.tla
+  config: MCWebSocketAuth.cfg
+visible_state:
+  - connection lifecycle (open, authenticated, closed)
+  - subscription set per connection
+  - outbound message delivery
+hidden_state:
+  - write queue depth per connection
+  - auth expiry tracking
+  - routing map entries
+actions:
+  Open:
+    implementation_tests:
+      - accepts new connection when not already open
+      - rejects connection that is already closed
+  Authenticate:
+    implementation_tests:
+      - validates auth token before granting authenticated status
+      - rejects authentication on expired or invalid token
+  Subscribe:
+    implementation_tests:
+      - allows subscription only for authenticated connections
+      - records topic in subscription set
+  EnqueueWrite:
+    implementation_tests:
+      - queues message for subscribed and authenticated connection
+      - rejects enqueue for unsubscribed topic
+      - rejects enqueue when write queue is full
+  FlushWrite:
+    implementation_tests:
+      - drains oldest message from write queue
+      - delivers message to wire
+  AuthExpire:
+    implementation_tests:
+      - removes connection from authenticated set
+      - disables privileged actions until re-authentication
+  CloseSlow:
+    implementation_tests:
+      - closes connection when write queue reaches capacity
+      - clears subscriptions and write queue
+  Disconnect:
+    implementation_tests:
+      - removes connection from open and authenticated sets
+      - clears subscriptions and write queue
+      - adds connection to closed set
+invariants:
+  WriteQueueBounded:
+    implementation_checks:
+      - write queue depth never exceeds configured capacity
+      - saturation triggers connection close
+  TopicAuthorized:
+    implementation_checks:
+      - subscriptions only exist for authenticated connections
+  AuthStateCurrent:
+    implementation_checks:
+      - expired auth disables privileged actions
+  DisconnectCleansState:
+    implementation_checks:
+      - closed connections have no residual routing state
+  ConnectionOwned:
+    implementation_checks:
+      - connection is either open or closed, never both
+liveness:
+  - if a message is enqueued and the connection remains open, it is eventually flushed or the connection is closed
+  - if auth expires, the connection eventually re-authenticates or disconnects
+real_time_bounds:
+  - name: WriteDeadline
+    max_delay: configurable
+    description: write waits at most WriteDeadline before close/reject
+  - name: PingInterval
+    max_delay: configurable
+    description: ping/pong and idle timeout refresh or connection closes

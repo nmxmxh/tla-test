@@ -18,11 +18,27 @@ review. Production systems still regress when:
 - a faster transport lane drops metadata,
 - a WebSocket accepts stale authorization,
 - a runtime buffer advances output before input is visible,
-- a DB transaction and outbox publish stop refining the same visible contract.
+- a DB transaction and outbox publish stop refining the same visible contract,
+- a channel close races with a send,
+- a goroutine hangs while unrelated goroutines still run.
 
 `tla-test` focuses on the missing middle: mapping formal or lightweight TLA+
 properties to generated or scaffolded tests that run in normal engineering
 workflows.
+
+## Three-Layer Correctness Model
+
+`tla-test` separates three layers that are often blurred in production systems:
+
+1. **Correctness properties**: invariants, allowed transitions, forbidden
+   states, visible semantics.
+2. **Worst-case operational properties**: deadlines, queue bounds, retry caps,
+   acquire timeouts, overload behavior.
+3. **Statistical performance properties**: RPS, p95/p99 latency, allocation
+   counts, CPU/memory profiles, benchmark deltas.
+
+Only the first two belong in TLA-style specs and conformance tests. The third
+belongs in benchmarks, load-test reports, and production telemetry.
 
 ## Project Goals
 
@@ -34,15 +50,24 @@ workflows.
 - Keep the first version small enough that new users can run it locally and in
   GitHub Actions.
 
-## Initial Model Families
+## Model Families
 
-- Worker queues: bounded capacity, retry caps, terminal states, cascading jobs.
+- **Worker queues**: bounded capacity, lease acquisition, retry caps, terminal
+  states, cascading jobs, idempotent retry tracking.
+- **WebSocket auth**: authentication, topic authorization, auth token expiry,
+  bounded write queues, slow-client policy, disconnect cleanup.
+- **Cache singleflight**: one producer per key, bounded staleness, invalidation
+  during in-flight work, watermark-based freshness.
+- **Go channel shutdown**: sender/receiver ownership, buffer bounds, close
+  authority, context cancellation, select-shutdown priority, overflow policy.
+
+Future model families (from Foundation MC model list):
+
 - Transport refinement: direct dispatch, protobuf frames, fallback lanes,
   metadata preservation.
 - Runtime epochs: input/output epoch ordering, diagnostics, timeout behavior.
 - Outbox publication: durable enqueue, retry, idempotent terminal state.
-- WebSocket auth: authentication, topic authorization, disconnect cleanup.
-- Cache singleflight: one producer per key, invalidation during in-flight work.
+- WaitGroup fanout: producer loop, child goroutines, waiter, Add/Done ordering.
 
 ## Repository Layout
 
@@ -56,21 +81,79 @@ workflows.
 │   └── reference/
 │       └── foundation_mapping.md
 ├── examples/
-│   └── worker_queue/
-│       ├── WorkerQueue.tla
-│       ├── MCWorkerQueue.tla
-│       ├── go/
-│       │   └── worker_queue_conformance_test.go.tmpl
+│   ├── worker_queue/
+│   │   ├── WorkerQueue.tla
+│   │   ├── MCWorkerQueue.tla
+│   │   ├── MCWorkerQueue.cfg
+│   │   ├── go/
+│   │   │   └── worker_queue_conformance_test.go.tmpl
+│   │   ├── tla-test.yaml
+│   │   ├── test_mapping.md
+│   │   └── README.md
+│   ├── websocket_auth/
+│   │   ├── WebSocketAuth.tla
+│   │   ├── MCWebSocketAuth.tla
+│   │   ├── MCWebSocketAuth.cfg
+│   │   ├── tla-test.yaml
+│   │   ├── test_mapping.md
+│   │   └── README.md
+│   ├── cache_singleflight/
+│   │   ├── CacheSingleflight.tla
+│   │   ├── MCCacheSingleflight.tla
+│   │   ├── MCCacheSingleflight.cfg
+│   │   ├── tla-test.yaml
+│   │   ├── test_mapping.md
+│   │   └── README.md
+│   └── go_channel_shutdown/
+│       ├── GoChannelShutdown.tla
+│       ├── MCGoChannelShutdown.tla
+│       ├── MCGoChannelShutdown.cfg
+│       ├── tla-test.yaml
+│       ├── test_mapping.md
 │       └── README.md
 ├── scripts/
 │   ├── check.sh
 │   ├── check_tlc.sh
-│   └── download_tla2tools.sh
+│   ├── download_tla2tools.sh
+│   └── validate_manifest.sh
 ├── tla-test.yaml
 └── .github/
     ├── workflows/ci.yml
     ├── ISSUE_TEMPLATE/
     └── pull_request_template.md
+```
+
+## Specification Template
+
+Use this template when proposing new models or documenting existing ones:
+
+```text
+Visible state:
+- What external state matters to users/operators?
+
+Internal state:
+- What queues, caches, locks, epochs, buffers, retries, or pool counters exist?
+
+Init:
+- What must be true before the component starts accepting work?
+
+Actions:
+- ActionName: enabled when ..., changes ..., leaves ... unchanged.
+
+Invariants:
+- Always true properties.
+
+Liveness/fairness:
+- If work remains enabled, what eventually happens?
+
+Real-time bounds:
+- Upper/lower bounds, deadlines, TTLs, p99 budgets, retry ceilings.
+
+Refinement:
+- Which higher-level contract does this implementation preserve?
+
+Model-check or test mapping:
+- Unit/integration/load tests, benchmark, or TLC model that checks each property.
 ```
 
 ## What This Is Not
@@ -82,13 +165,18 @@ fit ordinary CI systems.
 
 ## Current Status
 
-Status: first executable model path.
+Status: multiple model families with structural validation.
 
-The first worker queue model has:
+The project has:
 
-- a TLC model-checking wrapper,
-- a structured `tla-test.yaml` mapping file,
+- four model families (worker queue, WebSocket auth, cache singleflight, Go
+  channel shutdown) with TLC model-checking wrappers,
+- structured `tla-test.yaml` mapping files (format v0.2) with Foundation
+  specification template sections,
 - a hand-written Go conformance-test skeleton template,
+- structural validation that checks all specs define Init, Next, TypeOK, Spec,
+  and THEOREM,
+- manifest validation that checks all referenced files and invariants,
 - CI wiring that installs Java, downloads `tla2tools.jar`, and runs TLC.
 
 Local checks degrade cleanly when Java or TLC is absent:
@@ -101,6 +189,12 @@ Strict TLC checks use the pinned TLA+ tools jar:
 
 ```sh
 make check-strict
+```
+
+Validate the manifest:
+
+```sh
+make validate-manifest
 ```
 
 ## License

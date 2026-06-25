@@ -1,0 +1,55 @@
+model: CacheSingleflight
+model_check:
+  spec: MCCacheSingleflight.tla
+  config: MCCacheSingleflight.cfg
+visible_state:
+  - cached value per key
+  - staleness window
+hidden_state:
+  - inflight producer slots
+  - watermark counters
+  - time counter
+actions:
+  WriteTruth:
+    implementation_tests:
+      - updates source of truth
+      - advances watermark
+  ReadCache:
+    implementation_tests:
+      - returns cached value when staleness is within bounds
+      - triggers miss when staleness exceeds bounds
+  ProducerStart:
+    implementation_tests:
+      - starts producer only when no inflight producer exists for key
+      - concurrent callers coalesce to single producer
+  ProducerSucceed:
+    implementation_tests:
+      - refreshes cache to current truth
+      - releases singleflight slot
+  ProducerFail:
+    implementation_tests:
+      - releases singleflight slot without updating cache
+      - subsequent callers can retry
+  Invalidate:
+    implementation_tests:
+      - refreshes stale cache entries
+      - covers all keys affected by write
+invariants:
+  ProjectionVersionMonotonic:
+    implementation_checks:
+      - cache version never exceeds watermark
+  SingleflightUniqueness:
+    implementation_checks:
+      - at most one producer per key is in flight
+  BoundedStalenessForReads:
+    implementation_checks:
+      - served reads are within configured staleness window
+liveness:
+  - if a cache entry is stale and a producer is enabled, it eventually refreshes or reports failure
+real_time_bounds:
+  - name: CacheTTL
+    max_delay: configurable
+    description: cache entries expire after TTL
+  - name: StaleWhileRevalidate
+    max_delay: configurable
+    description: stale reads allowed during revalidation window

@@ -1,0 +1,71 @@
+model: GoChannelShutdown
+model_check:
+  spec: MCGoChannelShutdown.tla
+  config: MCGoChannelShutdown.cfg
+visible_state:
+  - message delivery count
+  - shutdown completion
+hidden_state:
+  - channel buffer contents
+  - sender/receiver done flags
+  - context cancellation state
+  - shutdown request flag
+actions:
+  Send:
+    implementation_tests:
+      - sends message when buffer has space
+      - blocks or drops when buffer is full
+      - does not send after context cancellation
+  Receive:
+    implementation_tests:
+      - receives message from buffer
+      - increments delivery count
+  SenderDone:
+    implementation_tests:
+      - marks sender as finished
+  Close:
+    implementation_tests:
+      - closes channel only after all senders are done
+      - does not close while senders are active
+  CancelContext:
+    implementation_tests:
+      - cancellation propagates to all goroutines
+      - no new sends after cancellation
+  RequestShutdown:
+    implementation_tests:
+      - sets shutdown flag
+  SelectShutdown:
+    implementation_tests:
+      - receiver observes shutdown or cancellation
+      - receiver stops processing work
+  DropOnFull:
+    implementation_tests:
+      - drops message when buffer is full
+      - increments drop counter
+invariants:
+  ChannelOwnerKnown:
+    implementation_checks:
+      - close authority is defined and enforced
+      - only close after all senders are done
+  BufferBounded:
+    implementation_checks:
+      - buffer never exceeds configured capacity
+  NoLockAcrossBlockingMessage:
+    implementation_checks:
+      - no lock held across channel operations
+  NoPartialHangApprox:
+    implementation_checks:
+      - all receivers eventually observe shutdown
+  SelectShutdownWinsApprox:
+    implementation_checks:
+      - shutdown case eventually wins in select
+  ContextCancelObserved:
+    implementation_checks:
+      - cancellation prevents new sends
+liveness:
+  - if shutdown is requested, all receivers eventually stop
+  - if context is cancelled, all goroutines eventually unblock
+real_time_bounds:
+  - name: ShutdownTimeout
+    max_delay: configurable
+    description: graceful shutdown completes within timeout

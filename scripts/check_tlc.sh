@@ -29,10 +29,54 @@ fi
 echo "[OK] Java available"
 echo "[OK] TLC jar: $jar"
 
-java -cp "$jar" tla2sany.SANY examples/worker_queue/WorkerQueue.tla
-java -cp "$jar" tla2sany.SANY examples/worker_queue/MCWorkerQueue.tla
-java -jar "$jar" -deadlock -workers 1 \
-  -config examples/worker_queue/MCWorkerQueue.cfg \
-  examples/worker_queue/MCWorkerQueue.tla
+fail=0
 
-echo "[OK] TLC worker queue model check passed"
+# -------------------------------------------------------------------------
+# Iterate over all example directories and run SANY + TLC
+# -------------------------------------------------------------------------
+
+for example_dir in examples/*/; do
+  example="$(basename "$example_dir")"
+
+  # SANY parse check for all .tla files
+  for tla_file in "$example_dir"*.tla; do
+    [[ -f "$tla_file" ]] || continue
+    if java -cp "$jar" tla2sany.SANY "$tla_file"; then
+      echo "[OK] SANY parse: $tla_file"
+    else
+      echo "[FAIL] SANY parse: $tla_file"
+      fail=1
+    fi
+  done
+
+  # TLC model check for each MC config
+  for cfg_file in "$example_dir"MC*.cfg; do
+    [[ -f "$cfg_file" ]] || continue
+    mc_module="${cfg_file%.cfg}.tla"
+    if [[ ! -f "$mc_module" ]]; then
+      echo "[WARN] MC config without module: $cfg_file"
+      continue
+    fi
+
+    tlc_args=(-deadlock -workers 1 -config "$cfg_file")
+
+    # Coverage flag support (Foundation TLC discipline)
+    if [[ "${TLC_COVERAGE:-0}" == "1" ]]; then
+      tlc_args+=(-coverage 1)
+    fi
+
+    if java -jar "$jar" "${tlc_args[@]}" "$mc_module"; then
+      echo "[OK] TLC model check: $example"
+    else
+      echo "[FAIL] TLC model check: $example"
+      fail=1
+    fi
+  done
+done
+
+if [[ "$fail" -ne 0 ]]; then
+  echo "TLC checks failed"
+  exit 1
+fi
+
+echo "[OK] All TLC checks passed"

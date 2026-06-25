@@ -2,26 +2,40 @@ model: WorkerQueue
 model_check:
   spec: MCWorkerQueue.tla
   config: MCWorkerQueue.cfg
+visible_state:
+  - job lifecycle (new, queued, leased, running, succeeded, failed, cancelled)
+  - terminal state stability
+hidden_state:
+  - queue depth and ordering
+  - retry counters
+  - worker ownership assignments
+  - durable side effect counters
 actions:
   Enqueue:
     implementation_tests:
       - accepts when queue capacity is available
       - rejects or sheds when capacity is exhausted
       - moves accepted job to queued
-  Dequeue:
+  Lease:
     implementation_tests:
       - assigns oldest queued job to worker
-      - moves job to running
+      - moves job to leased
       - records worker ownership
+  Execute:
+    implementation_tests:
+      - moves leased job to running
+      - requires valid worker ownership
   Complete:
     implementation_tests:
       - moves running job to succeeded
       - clears owner
+      - records durable side effect
   Retry:
     implementation_tests:
       - increments retry count while budget remains
       - moves job back to queued
       - clears owner
+      - does not duplicate durable side effects
   FailExhausted:
     implementation_tests:
       - moves max-retry job to failed
@@ -40,3 +54,28 @@ invariants:
   TerminalStable:
     implementation_checks:
       - terminal jobs do not return to active states
+  AtLeastTerminal:
+    implementation_checks:
+      - every accepted job is terminal, active, or new
+      - no job silently vanishes
+  NoUnboundedFanout:
+    implementation_checks:
+      - each enqueue creates at most one queue entry
+  IdempotentRetry:
+    implementation_checks:
+      - retrying a job does not duplicate durable side effects
+liveness:
+  - if a queued job remains enabled and capacity is available, it is eventually leased
+  - if a running job completes or fails, it reaches a terminal state
+  - if a job is cancelled, it is removed from the queue
+real_time_bounds:
+  - name: LeaseTimeout
+    max_delay: configurable
+    description: leased job must start executing or release within timeout
+  - name: RetryBackoff
+    min_delay: configurable
+    description: retry backoff between attempts
+refinement:
+  - higher_level: job lifecycle contract
+    lower_level: database-backed worker implementation
+    parity_test: same job input yields same terminal state class

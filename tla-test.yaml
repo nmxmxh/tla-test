@@ -1,4 +1,4 @@
-version: 0.1
+version: 0.2
 project: tla-test
 models:
   - id: worker_queue
@@ -11,3 +11,34 @@ models:
       - RetryBudgetBounded
       - KnownJobStates
       - TerminalStable
+      - AtLeastTerminal
+      - NoUnboundedFanout
+      - IdempotentRetry
+  - id: websocket_auth
+    path: examples/websocket_auth/WebSocketAuth.tla
+    model: examples/websocket_auth/MCWebSocketAuth.tla
+    config: examples/websocket_auth/MCWebSocketAuth.cfg
+    invariants:
+      - TypeOK
+      - WriteQueueBounded
+      - TopicAuthorized
+      - AuthStateCurrent
+      - DisconnectCleansState
+      - ConnectionOwned
+  - id: cache_singleflight
+    path: examples/cache_singleflight/CacheSingleflight.tla
+    model: examples/cache_singleflight/MCCacheSingleflight.tla
+    config: examples/cache_singleflight/MCCacheSingleflight.cfg
+    invariants:
+      - TypeOK
+      - ProjectionVersionMonotonic
+      - SingleflightUniqueness
+  - id: go_channel_shutdown
+    path: examples/go_channel_shutdown/GoChannelShutdown.tla
+    model: examples/go_channel_shutdown/MCGoChannelShutdown.tla
+    config: examples/go_channel_shutdown/MCGoChannelShutdown.cfg
+    invariants:
+      - TypeOK
+      - ChannelOwnerKnown
+      - BufferBounded
+      - NoLockAcrossBlockingMessage
