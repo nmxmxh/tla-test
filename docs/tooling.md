@@ -52,6 +52,44 @@ This downloads the pinned TLA+ tools jar into `.tools/tla2tools.jar`, verifies
 its checksum, runs SANY over all example modules, and runs TLC with the
 bounded model configuration for each example.
 
+SANY and TLC are invoked from **inside each example directory** so that an MC
+wrapper can resolve the sibling base module it instantiates. Running them from
+the repo root fails with "Cannot find source file for module ...".
+
+## Writing MC Modules
+
+An `MC*` wrapper turns a general base spec into a finite, checkable model. To
+avoid the two most common mistakes:
+
+1. **Bind every base parameter.** `INSTANCE Base WITH ...` only substitutes
+   constants; the base module's `VARIABLES` are left unbound and TLC reports
+   "Substitution missing for symbol ...". Instead, in the MC module define an
+   operator for each base constant (`Keys == {k1}`) and declare the base's
+   variables by name (`VARIABLES ...`), then use a plain `INSTANCE Base`. Every
+   parameter now resolves by same-named definition.
+2. **Reference symmetry, do not inline it.** A TLC config `SYMMETRY {a, b}` is
+   invalid. Define `Symmetry == Permutations({a, b})` in the MC module (which
+   must `EXTENDS ..., TLC`) and write `SYMMETRY Symmetry` in the config.
+
+Bound any unbounded counter or clock with a `StateConstraint` operator plus a
+`CONSTRAINT` line, or TLC will not terminate.
+
+## Negative Controls
+
+A safety invariant is only meaningful if it can fail. Each example may ship one
+or more `MC*Broken` models: a wrapper that reuses the real base spec via
+`INSTANCE`, adds exactly one deliberately bad transition (`BrokenNext ==
+Next \/ BadAction`), and checks the invariant that bug should break.
+
+```sh
+make check-strict   # negative controls run automatically
+```
+
+The runner asserts each negative control **fails** with an invariant violation.
+A negative control that passes is reported as a failure — it means the invariant
+is vacuous or the mutation was ineffective. This is the model-checking analogue
+of a mutation test, and it is how the project proves point 6 below in practice.
+
 ## TLC Coverage
 
 Run TLC with coverage output to find actions that are never enabled:

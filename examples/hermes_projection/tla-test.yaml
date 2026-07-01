@@ -1,0 +1,47 @@
+model: HermesProjection
+kind: implementation-mapped
+maps_to:
+  repo: ovasabi-foundation
+  package: server-kit/go/hermes
+model_check:
+  spec: MCHermesProjection.tla
+  config: MCHermesProjection.cfg
+negative_controls:
+  - spec: MCHermesProjectionBroken.tla
+    config: MCHermesProjectionBroken.cfg
+    expected_violation: TearFreeRead
+visible_state:
+  - the currently published projection snapshot a reader can load
+  - the projection epoch and source watermark
+hidden_state:
+  - the writer's in-progress build of the next snapshot (never observable)
+actions:
+  Publish:
+    implementation: hermes apply/bulkLoad swaps atomic.Pointer, bumps epoch
+    implementation_tests:
+      - concurrent readers never observe a torn record
+      - hermes package under go test -race
+      - epoch increments once per applied batch
+  Read:
+    implementation: lock-free cell.ptr.Load of an immutable snapshot
+    implementation_tests:
+      - BenchmarkHermesConcurrentReadWrite (read under writers)
+      - readers take no lock and never block a writer
+  ReadFenced:
+    implementation: fenced read-your-write against the watermark
+    implementation_tests:
+      - a read after a write observes at least the written watermark
+      - fence timeout falls back and records the fallback metric
+invariants:
+  TearFreeRead:
+    implementation_checks:
+      - Go concurrent tear-free test (runtime analogue)
+      - go test -race over hermes
+      - Loom interleaving test over the SAB ring (ovrt-core)
+  VersionWatermarkConsistent:
+    implementation_checks:
+      - epoch/watermark monotonicity assertions in projection tests
+refinement:
+  - higher_level: visible record contract
+    lower_level: lock-free projection read lane
+    parity_test: optimized read returns the same record as a source-of-truth read

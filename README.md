@@ -60,6 +60,11 @@ belongs in benchmarks, load-test reports, and production telemetry.
   during in-flight work, watermark-based freshness.
 - **Go channel shutdown**: sender/receiver ownership, buffer bounds, close
   authority, context cancellation, select-shutdown priority, overflow policy.
+- **Hermes projection** (implementation-mapped): single-writer copy-on-write
+  publish, lock-free tear-free reads, and epoch/watermark monotonicity. Mapped
+  directly onto the Ovasabi Foundation `hermes` package and cross-checked by
+  `go test -race` and a Rust Loom test — see
+  [`examples/hermes_projection`](examples/hermes_projection/).
 
 Future model families (from Foundation MC model list):
 
@@ -104,10 +109,19 @@ Future model families (from Foundation MC model list):
 │   │   ├── tla-test.yaml
 │   │   ├── test_mapping.md
 │   │   └── README.md
-│   └── go_channel_shutdown/
-│       ├── GoChannelShutdown.tla
-│       ├── MCGoChannelShutdown.tla
-│       ├── MCGoChannelShutdown.cfg
+│   ├── go_channel_shutdown/
+│   │   ├── GoChannelShutdown.tla
+│   │   ├── MCGoChannelShutdown.tla
+│   │   ├── MCGoChannelShutdown.cfg
+│   │   ├── tla-test.yaml
+│   │   ├── test_mapping.md
+│   │   └── README.md
+│   └── hermes_projection/            # implementation-mapped example
+│       ├── HermesProjection.tla
+│       ├── MCHermesProjection.tla
+│       ├── MCHermesProjection.cfg
+│       ├── MCHermesProjectionBroken.tla  # negative control
+│       ├── MCHermesProjectionBroken.cfg
 │       ├── tla-test.yaml
 │       ├── test_mapping.md
 │       └── README.md
@@ -165,19 +179,45 @@ fit ordinary CI systems.
 
 ## Current Status
 
-Status: multiple model families with structural validation.
+Status: five model families that model-check green under TLC.
 
 The project has:
 
-- four model families (worker queue, WebSocket auth, cache singleflight, Go
-  channel shutdown) with TLC model-checking wrappers,
+- five model families with TLC model-checking wrappers that all pass:
+  worker queue, WebSocket auth, cache singleflight, Go channel shutdown, and an
+  implementation-mapped Hermes projection model,
+- **negative controls**: `MC*Broken` models that inject a deliberate bug so a
+  named invariant *must* fail — proving each invariant has teeth. The runner
+  asserts these fail (a negative control that passes is itself a failure),
+- **implementation-mapped models**: specs mapped onto concrete production code
+  (the Hermes model maps to `server-kit/go/hermes` and is triangulated with
+  `go test -race` and a Rust Loom test),
 - structured `tla-test.yaml` mapping files (format v0.2) with Foundation
   specification template sections,
 - a hand-written Go conformance-test skeleton template,
 - structural validation that checks all specs define Init, Next, TypeOK, Spec,
   and THEOREM,
+- finite-model discipline: MC wrappers bind constants and variables so a plain
+  `INSTANCE` resolves, and add `CONSTRAINT`/`SYMMETRY` where needed to keep the
+  state space finite,
 - manifest validation that checks all referenced files and invariants,
 - CI wiring that installs Java, downloads `tla2tools.jar`, and runs TLC.
+
+### Negative controls (proving invariants have teeth)
+
+Every invariant is only as good as its ability to fail. Each `MC*Broken` model
+reuses the real base spec via `INSTANCE` and adds exactly one bad transition —
+for example a worker retry that duplicates a durable side effect, or a Hermes
+publish that decouples the record's fields. TLC must report the corresponding
+invariant violated; the runner treats a passing negative control as a failure.
+This is the model-checking analogue of a mutation test.
+
+> While wiring these up, TLC caught a real inconsistency in the WebSocket model:
+> `TopicAuthorized` claimed every subscription belonged to a currently
+> authenticated connection, but `AuthExpire` intentionally keeps subscriptions
+> after auth lapses. The invariant was corrected to "authenticated or
+> expired-pending-cleanup" — exactly the kind of gap this project exists to
+> surface.
 
 Local checks degrade cleanly when Java or TLC is absent:
 

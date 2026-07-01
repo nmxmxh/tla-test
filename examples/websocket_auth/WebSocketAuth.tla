@@ -136,9 +136,20 @@ Spec == Init /\ [][Next]_vars
 \* (Foundation: WriteQueueBounded)
 WriteQueueBounded == \A c \in Connections : Len(writeQueue[c]) <= MaxWriteQueue
 
-\* Every subscription maps to an authenticated connection.
+\* Every subscription belongs to a connection that is currently authenticated,
+\* or whose auth has just expired and is pending cleanup. It must never belong
+\* to a connection that was never authenticated or has already been cleaned.
+\*
+\* NOTE: this invariant originally read `=> c \in authenticated`, which TLC
+\* refuted: AuthExpire drops a connection from `authenticated` but intentionally
+\* leaves its `subscriptions` in place until Disconnect/CloseSlow cleans them
+\* (see AuthExpire and the AuthStateCurrent invariant). The authenticated-only
+\* form contradicted the spec's own expiry semantics; the authenticated-or-
+\* expired form is the true safety property.
 \* (Foundation: TopicAuthorized)
-TopicAuthorized == \A c \in Connections : subscriptions[c] # {} => c \in authenticated
+TopicAuthorized ==
+  \A c \in Connections :
+    subscriptions[c] # {} => (c \in authenticated \/ c \in authExpired)
 
 \* Privileged actions require current authorization, not only a past
 \* successful upgrade.

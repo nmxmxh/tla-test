@@ -42,3 +42,16 @@ models:
       - ChannelOwnerKnown
       - BufferBounded
       - NoLockAcrossBlockingMessage
+  - id: hermes_projection
+    kind: implementation-mapped
+    path: examples/hermes_projection/HermesProjection.tla
+    model: examples/hermes_projection/MCHermesProjection.tla
+    config: examples/hermes_projection/MCHermesProjection.cfg
+    invariants:
+      - TypeOK
+      - TearFreeRead
+      - VersionWatermarkConsistent
+    negative_controls:
+      - model: examples/hermes_projection/MCHermesProjectionBroken.tla
+        config: examples/hermes_projection/MCHermesProjectionBroken.cfg
+        expected_violation: TearFreeRead
